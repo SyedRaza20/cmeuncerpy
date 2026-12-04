@@ -19,7 +19,6 @@ from pathlib import Path
 
 # to choose what plots to make
 time_series = True
-correlation = False
 
 start_time = datetime(2012, 7, 12, 16, 52, 00)
 end_time = datetime(2012, 7, 17, 16, 43, 00) + timedelta(hours=1)
@@ -120,6 +119,10 @@ def MS_FLUKSS_Earth_data(given_path):
     probe_data = probe_data.with_columns(
         pl.col("|B|", "BR", "BT", "BN") * 0.1
     )
+    # mul BN with -1
+    probe_data = probe_data.with_columns(
+        pl.col("BN") * - 1.0
+    )
 
     return probe_data
 
@@ -146,13 +149,12 @@ if __name__ == "__main__":
     obs_data = observed_data()
 
     # HelioCubed runs are used for both plots; MS-FLUKSS is added only to the time series.
-    Earth_90_30 = "/Users/syedraza/cmeuncerpy/Data/probe_testing/Earth/Earth_90_30_HelioCubed.dat"
-    Earth_120_60 = "/Users/syedraza/cmeuncerpy/Data/probe_testing/Earth/Earth_120_60_HelioCubed.dat"
-    Earth_180_90 = "/Users/syedraza/cmeuncerpy/Data/probe_testing/Earth/Earth_180_90_HelioCubed.dat"
+    Earth_120_60_sim1 = "/Users/syedraza/cmeuncerpy/Data/probe_testing/Earth/Earth_120_60_HelioCubed_BC_insertion.dat"
+    Earth_120_60_sim2 = "/Users/syedraza/cmeuncerpy/Data/probe_testing/Earth/Earth_120_60_HelioCubed_V_insertion.dat"
     Earth_150_256_128 = "/Users/syedraza/cmeuncerpy/Data/probe_testing/Earth/Earth_150_256_128_MSFLUKSS.dat"
 
-    file_paths = [Earth_90_30, Earth_120_60, Earth_180_90]
-    resolutions = [r"(90, $3^{\circ}$)", r"(120, $1.5^{\circ}$)", r"(180, $1^{\circ}$)"]
+    file_paths = [Earth_120_60_sim1, Earth_120_60_sim2]
+    resolutions = [r"HelioCubed (boundary)", r"HelioCubed (volume)"]
     colors = ["blue", "green", "red"]
 
     if time_series == True:
@@ -211,73 +213,4 @@ if __name__ == "__main__":
         handles, labels = axs[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="center left", bbox_to_anchor=(0.85, 0.85), fontsize=16)
         fig.tight_layout(rect=(0, 0, 0.84, 1))
-        fig.savefig(f"figures/Earth_comparison.png", bbox_inches="tight")
-
-    if correlation == True:
-        # all the variables for which I have to do this analysis
-        correlation_variables = ["|B|", "BR", "BT", "BN", "|V|", "number_density"]
-
-        # Evaluate every simulation at the observation timestamps without shifting events.
-        observation_times = obs_data["EPOCH_Time"].to_numpy().astype("datetime64[us]").astype(np.int64)
-        simulation_data = []
-        for path in file_paths:
-            data = HelioCubed_Earth_data(path).sort("time")
-            times = data["time"].to_numpy().astype("datetime64[us]").astype(np.int64)
-            if np.any(np.diff(times) <= 0):
-                raise ValueError(f"Simulation timestamps must be unique and increasing: {path}")
-            simulation_data.append({
-                var: np.interp(
-                    observation_times, times, data[var].to_numpy(),
-                    left=np.nan, right=np.nan,
-                )
-                for var in correlation_variables
-            })
-
-        model_pairs = list(combinations(range(len(simulation_data)), 2))
-        nrows = max(len(simulation_data), len(model_pairs))
-
-        parameter_labels = {
-            "|B|": "|B| [nT]",
-            "BR": "BR [nT]",
-            "BT": "BT [nT]",
-            "BN": "BN [nT]",
-            "|V|": "|V| [km/s]",
-            "number_density": r"N [$cm^{-3}$]",
-        }
-
-        for var in correlation_variables:
-            parameter_label = parameter_labels[var]
-            fig, axs = plt.subplots(nrows, 2, figsize=(12, 3 * nrows), squeeze=False)
-            fig.suptitle(f"Correlation of {parameter_label}", fontsize=24, fontweight="bold")
-
-            observed = obs_data[var].to_numpy()
-            for row, (data, resolution, color) in enumerate(zip(simulation_data, resolutions, colors)):
-                valid = np.isfinite(data[var]) & np.isfinite(observed)
-                axs[row][0].scatter(data[var][valid], observed[valid], s=5, color=color)
-                axs[row][0].set_xlabel(f"Simulated {parameter_label} — {resolution}")
-                axs[row][0].set_ylabel(f"Observed {parameter_label}")
-
-            for row, (first, second) in enumerate(model_pairs):
-                x, y = simulation_data[first][var], simulation_data[second][var]
-                valid = np.isfinite(x) & np.isfinite(y)
-                axs[row][1].scatter(x[valid], y[valid], s=5)
-                axs[row][1].set_xlabel(f"Simulated {parameter_label} — {resolutions[first]}")
-                axs[row][1].set_ylabel(f"Simulated {parameter_label} — {resolutions[second]}")
-
-            for row in range(nrows):
-                for column, count in enumerate((len(simulation_data), len(model_pairs))):
-                    ax = axs[row][column]
-                    if row >= count:
-                        ax.set_visible(False)
-                        continue
-                    lower = min(ax.get_xlim()[0], ax.get_ylim()[0])
-                    upper = max(ax.get_xlim()[1], ax.get_ylim()[1])
-                    ax.plot([lower, upper], [lower, upper], "--", linewidth=1, label="x = y", color="red")
-                    ax.set_xlim(lower, upper)
-                    ax.set_ylim(lower, upper)
-                    ax.legend()
-    
-            fig.tight_layout()
-            fig.savefig(f"figures/correlation_{var}.png")
-            plt.close(fig)
-
+        fig.savefig(f"figures/Earth_comparison_boundary_vs_volume_insertion.png", bbox_inches="tight")

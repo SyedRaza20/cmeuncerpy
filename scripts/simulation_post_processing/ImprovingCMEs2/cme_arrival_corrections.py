@@ -34,7 +34,7 @@ cme_table = False               # make a .csv file with CME01 features. Most of 
 
 address = "../../../Data/ImprovingCMEs2/"
 
-minutes = 90                    # how many last minutes to use
+minutes = 107                    # how many last minutes to use
 ################################################################################
 # HELPER FUNCTIONS
 ################################################################################
