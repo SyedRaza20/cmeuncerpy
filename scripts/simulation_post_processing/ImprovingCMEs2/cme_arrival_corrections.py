@@ -1,4 +1,4 @@
-# These are the ML experiments taht will be reported in the paper
+# These are the ML experiments that will be reported in the paper
 # There are two modes to this:
 #               (1) The first one finds the time common between the STEREO A 
 #                   and STEREO B and gives a MAE estimate per minute. This 
@@ -34,7 +34,7 @@ cme_table = False               # make a .csv file with CME01 features. Most of 
 
 address = "../../../Data/ImprovingCMEs2/"
 
-minutes = 107                    # how many last minutes to use
+minutes = 90                    # how many last minutes to use
 ################################################################################
 # HELPER FUNCTIONS
 ################################################################################
@@ -137,7 +137,7 @@ for cme in cmes:
     unique_times_B = data_B["Time"].unique(maintain_order = True).to_list()
 
     for i in range(minutes + 1):
-        # pick the data frame A at the smallest
+        # pick the data frame A at the smallest of the times
         data_filtered_A = data_A.filter(
             pl.col("Time") == unique_times_A[i]
         )
@@ -151,6 +151,8 @@ for cme in cmes:
                 [data_filtered_A[["EA_diff_A"]], data_filtered_B[["EA_diff_B"]]],
                 how = "horizontal"
             )
+            print(X)
+            sys.exit()
 
         elif which_craft == "A":
             X = data_filtered_A[["EA_diff_A"]]
