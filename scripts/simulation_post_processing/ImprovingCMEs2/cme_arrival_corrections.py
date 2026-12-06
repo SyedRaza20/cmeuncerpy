@@ -152,7 +152,7 @@ for cme in cmes:
                 how = "horizontal"
             )
             print(X)
-            sys.exit()
+            sys.exit() 
 
         elif which_craft == "A":
             X = data_filtered_A[["EA_diff_A"]]
