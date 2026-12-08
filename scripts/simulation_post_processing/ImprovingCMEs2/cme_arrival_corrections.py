@@ -30,7 +30,6 @@ pl.Config.set_tbl_cols(-1)      # polars settings to show all the columns
 pl.Config.set_tbl_rows(-1)      # polars settings to show all the rows
 
 which_craft = "AB"              # this can be A, B, or AB
-cme_table = False               # make a .csv file with CME01 features. Most of the time it should be false
 
 address = "../../../Data/ImprovingCMEs2/"
 
@@ -51,26 +50,27 @@ def read_time_from_file(filename):
 ################################################################################
 # the main code
 
-
 # the out data frame
 df_out = pl.DataFrame(schema = {"CME_num": pl.String, 
                         "Actual_TT": pl.Float64, 
                         "Seed_TT": pl.Float64, 
+                        "Closest_TT": pl.Float64,
                         "ML_TT_mean": pl.Float64, 
                         "ML_TT_std": pl.Float64,
                         "Seed_error": pl.Float64, 
+                        "Closest_error": pl.Float64,
                         "ML_error_mean": pl.Float64,
                         "ML_error_std": pl.Float64})
 
 cmes = ['01_2010-04-03', '02_2010-05-23', '03_2010-08-01', '04_2011-09-06', 
         '05_2011-09-13', '06_2011-10-22', '07_2012-01-19', '08_2012-03-07', 
-        '09_2012-06-14', '10_2012-07-03', '11_2012-07-12' , '12_2012-09-27', 
+        '09_2012-06-14', '10_2012-07-03', '11_2012-07-12', '12_2012-09-27', 
         '13_2012-10-05']
 
 # making the file for storage
 outfile = f"diff_results/ML_diff_results_{which_craft}.csv"
 with open(outfile, 'w') as f:
-    f.write('CME_num,Actual_TT,Seed_TT,ML_TT_mean,ML_TT_std,Seed_error,ML_error_mean,ML_error_std\n')
+    f.write('CME_num,Actual_TT,Seed_TT,Closest_TT,ML_TT_mean,ML_TT_std,Seed_error,Closest_error,ML_error_mean,ML_error_std\n')
 
 for cme in cmes:
     # the two things that need uncertainties 
@@ -91,26 +91,6 @@ for cme in cmes:
     data_A = pl.read_csv(address + 'training_data/Train_diff_' + cme + '_A_v2.txt')
     data_B = pl.read_csv(address + 'training_data/Train_diff_' + cme + '_B_v2.txt')
 
-    # make the table for the paper
-    if cme_table:
-        # only the final times on both data frames 
-        data_A = data_A.filter(
-            pl.col("Time") == (pl.col("Time").max())
-        )
-        data_B = data_B.filter(
-            pl.col("Time") == (pl.col("Time").max())
-        )
-
-        # join the dataframes 
-        result = data_A.join(data_B, on = "ensemble_member")
-
-        # delete columns, change column names and order them
-        result = result.drop(["Time_since_eruption", "Time_since_eruption_right", "Travel_time_right"])
-        result = result.rename({"Time" : "Time_A", "Time_right" : "Time_B"})
-        result = result.select(["Time_A", "Time_B", "ensemble_member", "EA_diff_A", "EA_diff_B", "Travel_time"])
-        result.write_csv(f"cme_{cme}_table.csv")
-        sys.exit("Table is written. Make the variable cme_01_table == False for the code to work!!")
-
     # convert string to datetime object
     data_A = data_A.with_columns(
         pl.col("Time").str.to_datetime(format = "%Y-%m-%d %H:%M:%S")
@@ -122,45 +102,58 @@ for cme in cmes:
 
     # also grab the seed travel time here. look for the travel_time columnm of ensemble member 11
     seed_travel_time = data_A.filter(pl.col("ensemble_member") == 11).select(pl.col("Travel_time")).item(0, 0)
-    
-    # grab the last minutes (global variable that you can change) of data for both A and B
-    data_A = data_A.filter(
-        pl.col("Time") >= (pl.col("Time").max() - pl.duration(minutes = minutes))
-    ).sort("Time")
 
-    data_B = data_B.filter(
-        pl.col("Time") >= (pl.col("Time").max() - pl.duration(minutes = minutes))
-    ).sort("Time")
+    # Combine the two data frames
+    data_intersection = data_A.join(data_B, on = ["Time", "ensemble_member"], how = "inner")
+    data_intersection = data_intersection.select(["Time", "ensemble_member", "EA_diff_A", "EA_diff_B", "Travel_time"])
+    data_intersection = data_intersection.sort("Time")
 
-    # unique times for both A and B
-    unique_times_A = data_A["Time"].unique(maintain_order = True).to_list()
-    unique_times_B = data_B["Time"].unique(maintain_order = True).to_list()
+    # keep only the last 90 minutes of data_intersection
+    data_intersection = data_intersection.filter(
+        pl.col("Time") >= pl.col("Time").max() - pl.duration(minutes=minutes)
+    )
+
+    unique_times = (data_intersection
+                        .select(pl.col("Time").unique())
+                        .sort("Time")
+                        .to_series()
+                        .to_list()
+                    )
 
     for i in range(minutes + 1):
-        # pick the data frame A at the smallest of the times
-        data_filtered_A = data_A.filter(
-            pl.col("Time") == unique_times_A[i]
-        )
-        data_filtered_B = data_B.filter(
-            pl.col("Time") == unique_times_B[i]
-        )
-
+        # the feature matrix
+        X = data_intersection.filter(pl.col("Time") == unique_times[i])
         # now do the ML here
         if which_craft == "AB":
-            X = pl.concat(
-                [data_filtered_A[["EA_diff_A"]], data_filtered_B[["EA_diff_B"]]],
-                how = "horizontal"
-            )
-            print(X)
-            sys.exit() 
+            X = X.select(["EA_diff_A", "EA_diff_B"])
+
+            # benchmarking against the lowest value - getting the index and magnitude here
+            res = X.select(
+                (pl.col("EA_diff_A").pow(2) + pl.col("EA_diff_B").pow(2)).sqrt().alias("mag")
+            ).with_row_index("idx").sort("mag").row(0)
+            
+            min_idx, min_mag = res
 
         elif which_craft == "A":
-            X = data_filtered_A[["EA_diff_A"]]
+            X = X.select("EA_diff_A")
+
+            res = X.select(
+                (pl.col("EA_diff_A").pow(2)).sqrt().alias("mag")
+            ).with_row_index("idx").sort("mag").row(0)
+
+            min_idx, min_mag = res
 
         elif which_craft == "B":
-            X = data_filtered_B[["EA_diff_B"]]
+            X = X.select("EA_diff_B")
 
-        y = data_filtered_A[["Travel_time"]]
+            res = X.select(
+                (pl.col("EA_diff_B").pow(2)).sqrt().alias("mag")
+            ).with_row_index("idx").sort("mag").row(0)
+            
+            min_idx, min_mag = res
+
+        y = data_intersection.filter(pl.col("Time") == unique_times[i])
+        y = y.select("Travel_time")
         y = y.to_numpy().ravel()
 
         # make the ML model (try linear models)
@@ -188,18 +181,19 @@ for cme in cmes:
 
         # calculate the errors for analysis later
         seed_error = cme_obs_travel_time - seed_travel_time
+        closest_error = cme_obs_travel_time - y[min_idx]
         ML_error = cme_obs_travel_time - prediction
         ML_uncertainty["ML_TT"].append(prediction)
         ML_uncertainty["ML_error"].append(ML_error)
 
     # make the new row and concatenate with df_out
-    new_inference = pl.DataFrame([{"CME_num": cme, "Actual_TT": cme_obs_travel_time, "Seed_TT": seed_travel_time, "ML_TT_mean": np.mean(ML_uncertainty["ML_TT"]), "ML_TT_std": np.std(ML_uncertainty["ML_TT"]), "Seed_error": seed_error, "ML_error_mean": np.mean(ML_uncertainty["ML_error"]), "ML_error_std": np.std(ML_uncertainty["ML_error"])}])
+    new_inference = pl.DataFrame([{"CME_num": cme, "Actual_TT": cme_obs_travel_time, "Seed_TT": seed_travel_time, "Closest_TT": closest_error, "ML_TT_mean": np.mean(ML_uncertainty["ML_TT"]), "ML_TT_std": np.std(ML_uncertainty["ML_TT"]), "Seed_error": seed_error, "Closest_error": y[min_idx], "ML_error_mean": np.mean(ML_uncertainty["ML_error"]), "ML_error_std": np.std(ML_uncertainty["ML_error"])}])
 
     df_out = pl.concat([df_out, new_inference])
 
     with open(outfile, 'a') as f:
-        f.write(f"{cme},{cme_obs_travel_time:.2f},{seed_travel_time:.2f},{np.mean(ML_uncertainty["ML_TT"]):.2f},"
-            f"{np.std(ML_uncertainty["ML_TT"]):.2f},{seed_error:.2f},{np.mean(ML_uncertainty["ML_error"]):.2f},{np.std(ML_uncertainty["ML_error"]):.2f}\n")
+        f.write(f"{cme},{cme_obs_travel_time:.2f},{seed_travel_time:.2f},{y[min_idx]:.2f},{np.mean(ML_uncertainty["ML_TT"]):.2f},"
+            f"{np.std(ML_uncertainty["ML_TT"]):.2f},{seed_error:.2f},{closest_error:.2f},{np.mean(ML_uncertainty["ML_error"]):.2f},{np.std(ML_uncertainty["ML_error"]):.2f}\n")
         
 
 # after this is done, you can derive statistics (me, mae, and std) from the written file :)
