@@ -8,9 +8,9 @@
 
 # THIS FILE REPRESENTS THE SECOND MODE. 
 
-
 # the imports
 import polars as pl
+import polars.selectors as cs
 import numpy as np
 from sklearn.model_selection import train_test_split
 from sklearn import linear_model
@@ -54,15 +54,17 @@ def read_time_from_file(filename):
 df_out = pl.DataFrame(schema = {"CME_num": pl.String, 
                         "Actual_TT": pl.Float64, 
                         "Seed_TT": pl.Float64, 
-                        "Closest_TT": pl.Float64,
+                        "Closest_TT_mean": pl.Float64,
+                        "Closest_TT_std": pl.Float64,
                         "ML_TT_mean": pl.Float64, 
                         "ML_TT_std": pl.Float64,
                         "Seed_error": pl.Float64, 
-                        "Closest_error": pl.Float64,
+                        "Closest_error_mean": pl.Float64,
+                        "Closest_error_std": pl.Float64,
                         "ML_error_mean": pl.Float64,
                         "ML_error_std": pl.Float64})
 
-cmes = ['01_2010-04-03', '02_2010-05-23', '03_2010-08-01', '04_2011-09-06', 
+cmes = ['13_2012-10-05', '01_2010-04-03', '02_2010-05-23', '03_2010-08-01', '04_2011-09-06', 
         '05_2011-09-13', '06_2011-10-22', '07_2012-01-19', '08_2012-03-07', 
         '09_2012-06-14', '10_2012-07-03', '11_2012-07-12', '12_2012-09-27', 
         '13_2012-10-05']
@@ -70,11 +72,12 @@ cmes = ['01_2010-04-03', '02_2010-05-23', '03_2010-08-01', '04_2011-09-06',
 # making the file for storage
 outfile = f"diff_results/ML_diff_results_{which_craft}.csv"
 with open(outfile, 'w') as f:
-    f.write('CME_num,Actual_TT,Seed_TT,Closest_TT,ML_TT_mean,ML_TT_std,Seed_error,Closest_error,ML_error_mean,ML_error_std\n')
+    f.write('CME_num,Actual_TT,Seed_TT,Closest_TT_mean,Closest_TT_std,ML_TT_mean,ML_TT_std,Seed_error,Closest_error_mean,Closest_error_std,ML_error_mean,ML_error_std\n')
 
 for cme in cmes:
     # the two things that need uncertainties 
     ML_uncertainty = {"ML_TT" : [], "ML_error": []}
+    Closest_uncertainty = {"Closest_TT": [], "Closest_error": []}
 
     # get the cme eruption time
     erupt_file = address + "erupt_and_arrival_times/" + cme + "/Erupt_time.txt"
@@ -120,7 +123,7 @@ for cme in cmes:
                         .to_list()
                     )
 
-    for i in range(minutes + 1):
+    for i in range(0, minutes + 1):
         # the feature matrix
         X = data_intersection.filter(pl.col("Time") == unique_times[i])
         # now do the ML here
@@ -164,6 +167,10 @@ for cme in cmes:
         # train the model
         model.fit(X, y)
 
+        w_0 = model.intercept_
+        print(w_0)
+        sys.exit()
+
         # now to inference - pass them in as ['EA_diff_A', 'EA_diff_B']
         if which_craft == "AB":
             X_inference = pl.DataFrame([[0.0], [0.0]],
@@ -185,22 +192,32 @@ for cme in cmes:
         ML_error = cme_obs_travel_time - prediction
         ML_uncertainty["ML_TT"].append(prediction)
         ML_uncertainty["ML_error"].append(ML_error)
+        Closest_uncertainty["Closest_TT"].append(y[min_idx])
+        Closest_uncertainty["Closest_error"].append(closest_error)
 
     # make the new row and concatenate with df_out
-    new_inference = pl.DataFrame([{"CME_num": cme, "Actual_TT": cme_obs_travel_time, "Seed_TT": seed_travel_time, "Closest_TT": closest_error, "ML_TT_mean": np.mean(ML_uncertainty["ML_TT"]), "ML_TT_std": np.std(ML_uncertainty["ML_TT"]), "Seed_error": seed_error, "Closest_error": y[min_idx], "ML_error_mean": np.mean(ML_uncertainty["ML_error"]), "ML_error_std": np.std(ML_uncertainty["ML_error"])}])
+    new_inference = pl.DataFrame([{"CME_num": cme, "Actual_TT": cme_obs_travel_time, "Seed_TT": seed_travel_time, "Closest_TT_mean": np.mean(Closest_uncertainty["Closest_TT"]), "Closest_TT_std": np.std(Closest_uncertainty["Closest_TT"]), "ML_TT_mean": np.mean(ML_uncertainty["ML_TT"]), "ML_TT_std": np.std(ML_uncertainty["ML_TT"]), "Seed_error": seed_error, "Closest_error_mean": np.mean(Closest_uncertainty["Closest_error"]), "Closest_error_std": np.std(Closest_uncertainty["Closest_error"]), "ML_error_mean": np.mean(ML_uncertainty["ML_error"]), "ML_error_std": np.std(ML_uncertainty["ML_error"])}])
 
     df_out = pl.concat([df_out, new_inference])
 
-    with open(outfile, 'a') as f:
-        f.write(f"{cme},{cme_obs_travel_time:.2f},{seed_travel_time:.2f},{y[min_idx]:.2f},{np.mean(ML_uncertainty["ML_TT"]):.2f},"
-            f"{np.std(ML_uncertainty["ML_TT"]):.2f},{seed_error:.2f},{closest_error:.2f},{np.mean(ML_uncertainty["ML_error"]):.2f},{np.std(ML_uncertainty["ML_error"]):.2f}\n")
-        
+# write the data frame in a csv file.
+df_out.with_columns(
+    cs.numeric().map_elements(
+        lambda x: f"{x:.5g}" if x is not None else None, 
+        return_dtype=pl.String
+    )
+).write_csv(outfile)
 
 # after this is done, you can derive statistics (me, mae, and std) from the written file :)
 results = pl.read_csv(outfile)
 print("ML MAE = ", results["ML_error_mean"].abs().mean())
 print("ML ME = ", results["ML_error_mean"].mean())
 print("ML STD = ", results["ML_error_mean"].std())
+print("\n")
 print("Seed MAE = ", results["Seed_error"].abs().mean())
 print("Seed ME = ", results["Seed_error"].mean())
 print("Seed STD = ", results["Seed_error"].std())
+print("\n")
+print("Closest MAE = ", results["Closest_error_mean"].abs().mean())
+print("Closest ME = ", results["Closest_error_mean"].mean())
+print("Closest STD = ", results["Closest_error_mean"].std())
