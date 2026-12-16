@@ -123,7 +123,7 @@ for cme in cmes:
                         .to_list()
                     )
 
-    for i in range(0, minutes + 1):
+    for i in range(90, minutes + 1):
         # the feature matrix
         X = data_intersection.filter(pl.col("Time") == unique_times[i])
         # now do the ML here
@@ -159,6 +159,11 @@ for cme in cmes:
         y = y.select("Travel_time")
         y = y.to_numpy().ravel()
 
+        print("The feature matrix: ", X)
+        print("\n")
+        print("The target vector", y)
+        sys.exit()
+
         # make the ML model (try linear models)
         model = linear_model.LassoLarsCV(cv = 2)                        
         # model = linear_model.RANSACRegressor()
@@ -166,10 +171,6 @@ for cme in cmes:
         
         # train the model
         model.fit(X, y)
-
-        w_0 = model.intercept_
-        print(w_0)
-        sys.exit()
 
         # now to inference - pass them in as ['EA_diff_A', 'EA_diff_B']
         if which_craft == "AB":
