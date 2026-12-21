@@ -17,16 +17,18 @@ from pathlib import Path
 # pl.Config.set_tbl_cols(-1)      # polars settings to show all the columns
 # pl.Config.set_tbl_rows(-1)      # polars settings to show all the rows
 
+address = "/Users/syedraza/cmeuncerpy/Data/model_comparison"
+
 # to choose what plots to make
 time_series = True
-"""
-CHANGE THIS TO VISUALIZE Background RUNS
+observation_curve = False
+
+# Start and end times for CME runs (first two) and background runs (last two)
 start_time = datetime(2012, 7, 12, 16, 52, 00)
 end_time = datetime(2012, 7, 17, 16, 43, 00) + timedelta(hours=1)
-"""
 
-start_time = datetime(2012, 6, 1, 23, 00, 00)
-end_time = datetime(2012, 7, 12, 16, 44, 48)
+#start_time = datetime(2012, 6, 1, 23, 00, 00)
+#end_time = datetime(2012, 7, 12, 16, 44, 48)
 
 ########## Helpers ##########
 # import many of the helper functions from magnetic_structure.py
@@ -153,47 +155,32 @@ if __name__ == "__main__":
     # the observed data
     obs_data = observed_data()
 
-    """
-    THIS WAS FOR THE CME RUNS - UNCOMMENT TO GO BACK TO THIS
     # HelioCubed runs are used for both plots; MS-FLUKSS is added only to the time series.
-    Earth_120_60_sim1 = "/Users/syedraza/cmeuncerpy/Data/model_comparison/Earth/Earth_120_60_HelioCubed_BC_insertion.dat"
-    Earth_120_60_sim2 = "/Users/syedraza/cmeuncerpy/Data/model_comparison/Earth/Earth_120_60_HelioCubed_V_insertion.dat"
-    Earth_150_256_128 = "/Users/syedraza/cmeuncerpy/Data/model_comparison/Earth/Earth_150_256_128_MSFLUKSS.dat"
+    Earth_120_60_boundary = address + "/CME/Earth_120_60_HelioCubed_B_insertion.dat"
+    Earth_120_60_volume = address + "/CME/Earth_120_60_HelioCubed_V_insertion.dat"
+    Earth_MSFLUKSS = address + "/CME/Earth_150_256_128_MSFLUKSS.dat"
 
-    file_paths = [Earth_120_60_sim1, Earth_120_60_sim2]
-    resolutions = [r"HelioCubed (boundary)", r"HelioCubed (volume)"]
-    colors = ["blue", "green", "red"]
-    """
-
-    # lets compare the background SW runs for both helioCubed and MS-FLUKSS
-    Earth_120_60 = "/Users/syedraza/cmeuncerpy/Data/model_comparison/Background/Earth_120_60_HelioCubed_background.dat"
-    Earth_150_256_128 = "/Users/syedraza/cmeuncerpy/Data/model_comparison/Background/Earth_150_256_128_MSFLUKSS_background.dat"
-
-    file_paths = [Earth_120_60]
-    resolutions = [r"HelioCubed (120-60)"]
-    colors = ["blue"]
+    file_paths = [Earth_120_60_boundary, Earth_120_60_volume, Earth_MSFLUKSS]
+    resolutions = [r"HelioCubed", r"MS-FLUKSS"]
+    colors = ["blue", "red"]
 
     if time_series == True:
-        # for loop for each radius that needs to be plotted
-        observation_curve = True
         # make the figure for each radial direction
         fig, axs = plt.subplots(6, 1, figsize=(14, 12))
         fig.suptitle("Probe Time Series Data", fontsize=24, fontweight="bold")
 
         time_series_models = [
-            (path, label, color, HelioCubed_Earth_data)
-            for path, label, color in zip(file_paths, resolutions, colors)
+            (Earth_120_60_boundary, "HelioCubed (boundary)", "blue", HelioCubed_Earth_data),
+            (Earth_120_60_volume, "HelioCubed (volume)", "green", HelioCubed_Earth_data),
+            (Earth_MSFLUKSS, "MS-FLUKSS", "magenta", MS_FLUKSS_Earth_data),
         ]
-        time_series_models.append(
-            (Earth_150_256_128, "MS-FLUKSS", "magenta", MS_FLUKSS_Earth_data)
-        )
 
         for path, label, color, reader in time_series_models:
             probe_data = reader(path)
             probe_data = probe_data.filter(pl.col("time").is_between(start_time, end_time))
 
             # make the plots
-            radial_label = f"Earth"
+            radial_label = f"At Earth"
             name = f"Earth_time_series"
             axs[0].plot(probe_data["time"], probe_data["|B|"], label=label, color=color)
             for ax, field in zip(axs[1:], ("BR", "BT", "BN", "|V|", "number_density")):
@@ -209,16 +196,15 @@ if __name__ == "__main__":
             axs[5].set_xlabel("Time", fontsize=16)
 
             fig.text(
-                0.97,
-                0.97,
+                0.965,
+                0.965,
                 radial_label,
                 ha="right",
                 va="top",
-                fontsize=16,
+                fontsize=20,
             )
 
         # WE DONT NEED OBSERVATIONS ON A MODEL COMPARISON
-        """
         # Add observations once per panel, only at the physical 1-AU radius.
         if observation_curve:
             for ax, field in zip(axs, ("|B|", "BR", "BT", "BN", "|V|", "number_density")):
@@ -226,10 +212,9 @@ if __name__ == "__main__":
                     obs_data["EPOCH_Time"], obs_data[field],
                     label="observation", color="black",
                 )
-        """
 
         # One shared legend in the right margin keeps every panel unobstructed.
         handles, labels = axs[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="center left", bbox_to_anchor=(0.85, 0.85), fontsize=16)
-        fig.tight_layout(rect=(0, 0, 0.84, 1))
-        fig.savefig(f"figures/Earth_comparison_MSFLUKSS_vs_HelioCubed_background.png", bbox_inches="tight")
+        fig.legend(handles, labels, loc="center left", bbox_to_anchor=(0.88, 0.88), fontsize=16)
+        fig.tight_layout(rect=(0, 0, 0.88, 1))
+        fig.savefig(f"figures/Earth_comparison_MSFLUKSS_vs_HelioCubed_CME.png", bbox_inches="tight")
