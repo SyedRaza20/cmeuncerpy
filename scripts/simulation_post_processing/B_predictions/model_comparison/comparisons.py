@@ -21,7 +21,7 @@ address = "/Users/syedraza/cmeuncerpy/Data/model_comparison"
 
 # to choose what plots to make
 time_series = True
-observation_curve = False
+observation_curve = True
 
 # Start and end times for CME runs (first two) and background runs (last two)
 start_time = datetime(2012, 7, 12, 16, 52, 00)
