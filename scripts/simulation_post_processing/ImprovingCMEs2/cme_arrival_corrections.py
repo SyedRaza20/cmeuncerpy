@@ -64,7 +64,7 @@ df_out = pl.DataFrame(schema = {"CME_num": pl.String,
                         "ML_error_mean": pl.Float64,
                         "ML_error_std": pl.Float64})
 
-cmes = ['13_2012-10-05', '01_2010-04-03', '02_2010-05-23', '03_2010-08-01', '04_2011-09-06', 
+cmes = ['01_2010-04-03', '02_2010-05-23', '03_2010-08-01', '04_2011-09-06', 
         '05_2011-09-13', '06_2011-10-22', '07_2012-01-19', '08_2012-03-07', 
         '09_2012-06-14', '10_2012-07-03', '11_2012-07-12', '12_2012-09-27', 
         '13_2012-10-05']
@@ -123,7 +123,7 @@ for cme in cmes:
                         .to_list()
                     )
 
-    for i in range(90, minutes + 1):
+    for i in range(0, minutes + 1):
         # the feature matrix
         X = data_intersection.filter(pl.col("Time") == unique_times[i])
         # now do the ML here
@@ -157,15 +157,10 @@ for cme in cmes:
 
         y = data_intersection.filter(pl.col("Time") == unique_times[i])
         y = y.select("Travel_time")
-        y = y.to_numpy().ravel()
-
-        print("The feature matrix: ", X)
-        print("\n")
-        print("The target vector", y)
-        sys.exit()
+        y = y.to_numpy().ravel()  
 
         # make the ML model (try linear models)
-        model = linear_model.LassoLarsCV(cv = 2)                        
+        model = linear_model.LassoLarsCV(cv = 2)                    
         # model = linear_model.RANSACRegressor()
         # model = linear_model.TheilSenRegressor()
         
@@ -185,7 +180,7 @@ for cme in cmes:
             X_inference = pl.DataFrame([[0.0]],
                 schema = ["EA_diff_B"])
 
-        prediction = model.predict(X_inference)[0] # to have it as a float because model.predict() returns an array
+        prediction = model.predict(X_inference)[0] # indesing to obtain a float because model.predict() returns an array
 
         # calculate the errors for analysis later
         seed_error = cme_obs_travel_time - seed_travel_time
